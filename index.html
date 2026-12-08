@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>校园机动车停车调查计数器</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            font-family: system-ui, sans-serif;
+        }
+        body {
+            max-width: 920px;
+            margin: 20px auto;
+            padding: 0 12px;
+        }
+        .form-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap:10px;
+            margin-bottom:12px;
+        }
+        .form-item{
+            flex:1;
+            min-width:160px;
+        }
+        label{
+            display:block;
+            margin-bottom:4px;
+            font-size:14px;
+        }
+        input, select, textarea{
+            width:100%;
+            padding:7px;
+            border:1px solid #ccc;
+            border-radius:4px;
+        }
+        table{
+            width:100%;
+            border-collapse: collapse;
+            margin:16px 0;
+        }
+        th,td{
+            border:1px solid #aaa;
+            padding:8px 6px;
+            text-align:center;
+        }
+        .btn-group{
+            display:flex;
+            gap:4px;
+            justify-content:center;
+        }
+        button{
+            padding:5px 9px;
+            cursor:pointer;
+            border:none;
+            border-radius:4px;
+            background:#4488ee;
+            color:white;
+        }
+        button.minus{background:#ee6666;}
+        .stat-box{
+            background:#f0f6ff;
+            padding:12px;
+            border-radius:6px;
+            margin:12px 0;
+        }
+        .action-bar{
+            display:flex;
+            gap:10px;
+            margin:14px 0;
+        }
+        #clearBtn{background:#dd3333;}
+        #exportBtn{background:#22aa55;}
+        textarea{resize:vertical;}
+    </style>
+</head>
+<body>
+    <h2>校园机动车停车调查计数器</h2>
+    <div class="form-row">
+        <div class="form-item">
+            <label>调查日期</label>
+            <input type="date" id="surveyDate">
+        </div>
+        <div class="form-item">
+            <label>调查人员</label>
+            <input type="text" id="surveyUser" placeholder="填写姓名">
+        </div>
+        <div class="form-item">
+            <label>停车点名称</label>
+            <input type="text" id="parkName" placeholder="如：云塘图书馆停车场">
+        </div>
+        <div class="form-item">
+            <label>停车区域类型</label>
+            <select id="parkType">
+                <option value="地面">地面</option>
+                <option value="地下">地下</option>
+            </select>
+        </div>
+        <div class="form-item">
+            <label>停车泊位数</label>
+            <input type="number" min="0" id="totalBerth" placeholder="总泊位">
+        </div>
+    </div>
+
+    <div class="stat-box">
+        <div>当前时点停车数：<span id="currentCount">0</span></div>
+        <div>调查时段最高停车数：<span id="maxCount">0</span></div>
+    </div>
+
+    <table>
+        <thead>
+            <tr>
+                <th>观测时点</th>
+                <th>泊位内停车数</th>
+                <th>泊位外停车数</th>
+                <th>实际停车总数</th>
+                <th>泊位利用率</th>
+            </tr>
+        </thead>
+        <tbody id="tableBody">
+        </tbody>
+    </table>
+
+    <div class="action-bar">
+        <button id="exportBtn">导出CSV</button>
+        <button id="clearBtn">清空全部数据</button>
+    </div>
+
+    <div class="form-item">
+        <label>备注</label>
+        <textarea id="remark" rows="3" placeholder="天气、拥堵情况等备注信息"></textarea>
+    </div>
+
+<script>
+    // 观测时间列表
+    const timeList = ["14:20","14:30","14:40","14:50","15:00","15:10","15:20"];
+    const STORAGE_KEY = "parkingSurveyData";
+    let data = [];
+
+    // 初始化数据
+    function initData(){
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if(saved){
+            data = JSON.parse(saved);
+        }else{
+            data = timeList.map(t=>({
+                time:t,
+                inBerth:0,
+                outBerth:0
+            }))
+        }
+        renderTable();
+        bindForm();
+    }
+
+    // 渲染表格
+    function renderTable(){
+        const tbody = document.getElementById("tableBody");
+        tbody.innerHTML = "";
+        let maxVal = 0;
+        data.forEach((row,idx)=>{
+            const total = row.inBerth + row.outBerth;
+            const berthNum = Number(document.getElementById("totalBerth").value) || 0;
+            let rateStr = "—";
+            if(berthNum > 0){
+                const rate = (total / berthNum).toFixed(3);
+                rateStr = rate;
+            }
+            if(total>maxVal) maxVal = total;
+
+            const tr = document.createElement("tr");
+            tr.innerHTML = `
+                <td>${row.time}</td>
+                <td>
+                    <div class="btn-group">
+                        <button class="minus" data-type="in" data-idx="${idx}">-</button>
+                        <span class="in-val">${row.inBerth}</span>
+                        <button data-type="in" data-idx="${idx}">+</button>
+                    </div>
+                </td>
+                <td>
+                    <div class="btn-group">
+                        <button class="minus" data-type="out" data-idx="${idx}">-</button>
+                        <span class="out-val">${row.outBerth}</span>
+                        <button data-type="out" data-idx="${idx}">+</button>
+                    </div>
+                </td>
+                <td class="total-val">${total}</td>
+                <td class="rate-val">${rateStr}</td>
+            `;
+            tbody.appendChild(tr);
+        })
+        document.getElementById("maxCount").innerText = maxVal;
+        // 当前取最后一行
+        const lastTotal = data[data.length-1].inBerth + data[data.length-1].outBerth;
+        document.getElementById("currentCount").innerText = lastTotal;
+
+        // 绑定加减按钮事件
+        document.querySelectorAll("button[data-idx]").forEach(btn=>{
+            btn.onclick = ()=>{
+                const i = Number(btn.dataset.idx);
+                const t = btn.dataset.type;
+                const delta = btn.classList.contains("minus") ? -1 : 1;
+                if(t==="in"){
+                    data[i].inBerth = Math.max(0, data[i].inBerth + delta);
+                }else{
+                    data[i].outBerth = Math.max(0, data[i].outBerth + delta);
+                }
+                saveData();
+                renderTable();
+            }
+        })
+    }
+
+    // 保存到localStorage
+    function saveData(){
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+        saveForm();
+    }
+    function saveForm(){
+        const formObj = {
+            surveyDate: document.getElementById("surveyDate").value,
+            surveyUser: document.getElementById("surveyUser").value,
+            parkName: document.getElementById("parkName").value,
+            parkType: document.getElementById("parkType").value,
+            totalBerth: document.getElementById("totalBerth").value,
+            remark: document.getElementById("remark").value
+        }
+        localStorage.setItem("parkingSurveyForm", JSON.stringify(formObj));
+    }
+    function bindForm(){
+        const f = localStorage.getItem("parkingSurveyForm");
+        if(f){
+            const fData = JSON.parse(f);
+            document.getElementById("surveyDate").value = fData.surveyDate || "";
+            document.getElementById("surveyUser").value = fData.surveyUser || "";
+            document.getElementById("parkName").value = fData.parkName || "";
+            document.getElementById("parkType").value = fData.parkType || "地面";
+            document.getElementById("totalBerth").value = fData.totalBerth || "";
+            document.getElementById("remark").value = fData.remark || "";
+        }
+        // 泊位变化时刷新表格（利用率重新算）
+        document.getElementById("totalBerth").oninput = ()=>{
+            saveForm();
+            renderTable();
+        }
+        // 其他表单失去焦点保存
+        ["surveyDate","surveyUser","parkName","parkType","remark"].forEach(id=>{
+            document.getElementById(id).onchange = saveForm;
+        })
+    }
+
+    // 导出CSV
+    document.getElementById("exportBtn").onclick = ()=>{
+        const f = JSON.parse(localStorage.getItem("parkingSurveyForm")||"{}");
+        const berth = Number(f.totalBerth) || 0;
+        let csv = "\uFEFF"; // BOM防止Excel乱码
+        csv += `调查日期,${f.surveyDate||""}\n`;
+        csv += `调查人员,${f.surveyUser||""}\n`;
+        csv += `停车点名称,${f.parkName||""}\n`;
+        csv += `区域类型,${f.parkType||"地面"}\n`;
+        csv += `总泊位数,${berth}\n`;
+        csv += `备注,${(f.remark||"").replace(/\n/g," ")}\n\n`;
+        csv += "观测时点,泊位内停车数,泊位外停车数,实际停车总数,泊位利用率\n";
+        data.forEach(row=>{
+            const total = row.inBerth + row.outBerth;
+            const rate = berth>0 ? (total/berth).toFixed(3) : "—";
+            csv += `${row.time},${row.inBerth},${row.outBerth},${total},${rate}\n`;
+        })
+        const blob = new Blob([csv], {type:"text/csv;charset=utf-8"});
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `停车调查_${f.parkName||"未命名"}_${f.surveyDate||""}.csv`;
+        a.click();
+        URL.revokeObjectURL(url);
+    }
+
+    // 清空全部
+    document.getElementById("clearBtn").onclick = ()=>{
+        if(!confirm("确定清空所有数据？无法恢复！")) return;
+        localStorage.removeItem(STORAGE_KEY);
+        localStorage.removeItem("parkingSurveyForm");
+        location.reload();
+    }
+
+    initData();
+</script>
+</body>
+</html>
